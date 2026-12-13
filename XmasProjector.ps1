@@ -49,9 +49,41 @@ if ($self -and ($self -ine $InstalledScript)) {
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @"
 using System.Runtime.InteropServices;
+using System;
+using System.Text;
 public static class XmasNative {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
+
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+
+    // Finds the player's windows, un-minimizes them, removes the border and
+    // puts them exactly over the given screen rectangle.
+    public static int PlaceWindows(uint pid, int x, int y, int w, int hgt) {
+        int count = 0;
+        EnumWindows(delegate(IntPtr hw, IntPtr l) {
+            uint p; GetWindowThreadProcessId(hw, out p);
+            if (p != pid) return true;
+            bool iconic = IsIconic(hw);
+            if (!iconic && !IsWindowVisible(hw)) return true;
+            if (iconic) ShowWindow(hw, 9);                       // SW_RESTORE
+            int style = GetWindowLong(hw, -16);                  // GWL_STYLE
+            int bare = style & ~0x00C40000;                      // no caption / thick frame
+            if (bare != style) SetWindowLong(hw, -16, bare);
+            SetWindowPos(hw, new IntPtr(-1), x, y, w, hgt, 0x0010 | 0x0020 | 0x0040); // topmost, no activate, frame changed, show
+            count++;
+            return true;
+        }, IntPtr.Zero);
+        return count;
+    }
 }
 "@
 [XmasNative]::SetProcessDPIAware() | Out-Null          # real pixel coordinates on scaled displays
@@ -145,6 +177,11 @@ $tick = {
             $moved = $script:vlcBounds -and ($script:vlcBounds -ne $proj.Bounds)
             if ($moved) { Stop-Vlc }
             if (-not $script:vlcProc -or $script:vlcProc.HasExited) { Start-Vlc $proj }
+            # Force the video window onto the projector, restored and borderless
+            if ($script:vlcProc -and -not $script:vlcProc.HasExited) {
+                $pb = $proj.Bounds
+                [XmasNative]::PlaceWindows([uint32]$script:vlcProc.Id, $pb.X, $pb.Y, $pb.Width, $pb.Height) | Out-Null
+            }
         }
     }
     catch { $script:status = "Error: $($_.Exception.Message)" }
@@ -168,7 +205,7 @@ $form.Add_KeyDown({
 $form.Add_FormClosing({ param($s, $e) if (-not $script:allowClose) { $e.Cancel = $true } })
 
 $timer = New-Object System.Windows.Forms.Timer
-$timer.Interval = 3000
+$timer.Interval = 2000
 $timer.Add_Tick($tick)
 
 $form.Add_Shown({ & $tick; $timer.Start() })
