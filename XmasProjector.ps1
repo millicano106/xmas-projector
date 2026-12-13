@@ -2,6 +2,7 @@
 # Plays random .mp4 videos (forever) on the projector via VLC, blanks the main display,
 # and shows two key options: log off / shut down.
 # Run it once as the guest user: it installs itself to start at every login.
+#   Keys on the black screen: L = log off, S = shut down, Q = quit (stay logged in).
 #   Uninstall:  powershell -ExecutionPolicy Bypass -File XmasProjector.ps1 -Uninstall
 
 param([switch]$Uninstall)
@@ -10,6 +11,7 @@ param([switch]$Uninstall)
 $VideoFolder = 'C:\Xmas\Videos'   # folder containing the .mp4 files
 $LogoffKey   = 'L'                # key to log off the user
 $ShutdownKey = 'S'                # key to shut down the laptop
+$QuitKey     = 'Q'                # key to quit the player and stay logged in
 # ====================================================
 
 $AppName          = 'XmasProjector'
@@ -161,7 +163,7 @@ $label.Font      = New-Object System.Drawing.Font('Segoe UI', 28)
 $form.Controls.Add($label)
 
 function Update-Label {
-    $keys = "[$($LogoffKey.ToUpper())]  Log off          [$($ShutdownKey.ToUpper())]  Shut down"
+    $keys = "[$($LogoffKey.ToUpper())]  Log off          [$($ShutdownKey.ToUpper())]  Shut down          [$($QuitKey.ToUpper())]  Quit"
     if ($script:status) { $label.Text = "$($script:status)`r`n`r`n$keys" } else { $label.Text = $keys }
 }
 
@@ -194,6 +196,11 @@ $form.Add_KeyDown({
     if ($k -ieq $LogoffKey) {
         Stop-Vlc
         Start-Process -FilePath 'shutdown.exe' -ArgumentList '/l' -WindowStyle Hidden
+    }
+    elseif ($k -ieq $QuitKey) {
+        Stop-Vlc
+        $script:allowClose = $true
+        $form.Close()
     }
     elseif ($k -ieq $ShutdownKey) {
         Stop-Vlc
